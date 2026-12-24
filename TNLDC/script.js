@@ -17,6 +17,7 @@ const tamilTranslations = {
   heroTitle: "கால்நடைகளை மேம்படுத்துவோம்,<br>வேளாண்மையை வலுப்படுத்துவோம்",
   heroText: "சிறந்த இனப்பெருக்கம், கால்நடைப் பராமரிப்பு மற்றும் பண்ணைத் திட்டமிடல் மூலம் தமிழ்நாடு முழுவதும் உள்ள விவசாயிகளுக்கு ஆதரவளிக்கிறோம்.",
   heroBtn: "மேலும் அறிய",
+  searchBtn: "தேடு",
   aboutKicker: "அறிமுகம்",
   aboutTitle: "எங்கள் நிறுவனத்தைப் பற்றி",
   aboutText: "தமிழ்நாடு கால்நடை மேம்பாட்டு நிறுவனம், விவசாயிகள் தங்கள் கால்நடைகளின் ஆரோக்கியத்தையும் உற்பத்தித் திறனையும் மேம்படுத்த உதவுகிறது. கால்நடை இனப்பெருக்கம், கால்நடைக் காப்பீடு மற்றும் கிராமப்புற வாழ்வாதாரத்திற்கான ஆதரவு ஆகியவை இதன் பணிகளில் அடங்கும்.",
@@ -48,6 +49,19 @@ const uiStrings = {
     backToTop: "Move to top",
     slideControls: "Slideshow controls",
     slideLabel: "Show slide",
+    searchPlaceholder: "Search words or sections on this page…",
+    searchAria: "Search within this webpage",
+    searchClear: "Clear search",
+    searchNoResults: "No matches found on this page for",
+    searchFoundMsg: "matches found. Jumped to",
+    searchOneFoundMsg: "match found. Jumped to",
+    searchSections: {
+      hero: "Home",
+      about: "About Us",
+      services: "Services",
+      news: "Latest Updates",
+      contact: "Contact"
+    },
     ttsPlay: "Read Aloud",
     ttsPause: "Pause",
     ttsResume: "Resume",
@@ -73,6 +87,19 @@ const uiStrings = {
     backToTop: "மேலே செல்லவும்",
     slideControls: "படக் காட்சி கட்டுப்பாடுகள்",
     slideLabel: "படம்",
+    searchPlaceholder: "இந்தப் பக்கத்தில் உள்ள சொல் அல்லது பகுதியைத் தேடுங்கள்…",
+    searchAria: "இந்த இணையதளத்தில் மட்டும் தேடவும்",
+    searchClear: "தேடலை அழி",
+    searchNoResults: "இந்தப் பக்கத்தில் பொருத்தம் இல்லை:",
+    searchFoundMsg: "பொருத்தங்கள் கிடைத்தன. சென்ற பகுதி:",
+    searchOneFoundMsg: "பொருத்தம் கிடைத்தது. சென்ற பகுதி:",
+    searchSections: {
+      hero: "முகப்பு",
+      about: "எங்களைப் பற்றி",
+      services: "சேவைகள்",
+      news: "சமீபத்திய தகவல்கள்",
+      contact: "தொடர்பு"
+    },
     ttsPlay: "வாசிக்கவும்",
     ttsPause: "இடைநிறுத்து",
     ttsResume: "தொடரவும்",
@@ -168,6 +195,7 @@ function setLanguage(lang) {
   updateTtsUI();
   updateBackToTopUI();
   updateSlideshowUI();
+  updateSearchUI();
 
   try {
     localStorage.setItem("tnldc-lang", lang);
@@ -519,6 +547,257 @@ if (heroSlides.length > 0) {
   startSlideTimer();
 }
 
+/* ---------------- In-Page Keyword Search ---------------- */
+const searchForm = document.getElementById("page-search-form");
+const searchInput = document.getElementById("page-search-input");
+const searchClearBtn = document.getElementById("search-clear");
+const searchResultsList = document.getElementById("search-results");
+
+let currentMatches = [];
+let activeResultIdx = -1;
+let searchTargetTimer = null;
+let lastSearchTarget = null;
+
+function getSectionKeyForElement(el) {
+  if (el.closest(".hero")) return "hero";
+  if (el.closest("#about")) return "about";
+  if (el.closest("#services")) return "services";
+  if (el.closest("#news")) return "news";
+  if (el.closest("#contact")) return "contact";
+  return "about";
+}
+
+function getSearchableItems() {
+  const selectors = [
+    ".hero [data-read]",
+    "#about h2, #about p",
+    "#services h2, #services h3, #services p",
+    "#news h2, #news .news-text",
+    "#contact strong, #contact p, #contact a"
+  ].join(", ");
+
+  const nodes = Array.from(document.querySelectorAll(selectors));
+  const seen = new Set();
+  const items = [];
+
+  nodes.forEach((el) => {
+    const text = el.textContent.replace(/\s+/g, " ").trim();
+    if (!text) return;
+    const sectionKey = getSectionKeyForElement(el);
+    const dedupeKey = `${sectionKey}|${text}`;
+    if (seen.has(dedupeKey)) return;
+    seen.add(dedupeKey);
+    items.push({ el, text, sectionKey });
+  });
+
+  return items;
+}
+
+function escapeHtml(str) {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function buildHighlightedSnippet(text, query) {
+  const lowerText = text.toLowerCase();
+  const lowerQuery = query.toLowerCase();
+  const idx = lowerText.indexOf(lowerQuery);
+  if (idx === -1) return escapeHtml(text.slice(0, 120));
+
+  const start = Math.max(0, idx - 32);
+  const end = Math.min(text.length, idx + query.length + 58);
+  const prefix = start > 0 ? "…" : "";
+  const suffix = end < text.length ? "…" : "";
+
+  const before = escapeHtml(text.slice(start, idx));
+  const hit = escapeHtml(text.slice(idx, idx + query.length));
+  const after = escapeHtml(text.slice(idx + query.length, end));
+  return `${prefix}${before}<mark>${hit}</mark>${after}${suffix}`;
+}
+
+function closeSearchResults() {
+  if (!searchResultsList || !searchInput) return;
+  searchResultsList.hidden = true;
+  searchInput.setAttribute("aria-expanded", "false");
+  activeResultIdx = -1;
+}
+
+function updateSearchUI() {
+  if (!searchInput || !searchClearBtn) return;
+  const ui = getUi();
+  searchInput.setAttribute("placeholder", ui.searchPlaceholder);
+  searchInput.setAttribute("aria-label", ui.searchAria);
+  searchClearBtn.setAttribute("aria-label", ui.searchClear);
+  searchClearBtn.setAttribute("title", ui.searchClear);
+  closeSearchResults();
+}
+
+function jumpToMatch(match, totalCount) {
+  if (!match || !match.el) return;
+  const ui = getUi();
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  if (lastSearchTarget) {
+    lastSearchTarget.classList.remove("search-target");
+    clearTimeout(searchTargetTimer);
+  }
+
+  closeSearchResults();
+
+  match.el.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "center" });
+
+  // Re-trigger pulse animation cleanly
+  void match.el.offsetWidth;
+  match.el.classList.add("search-target");
+  lastSearchTarget = match.el;
+
+  searchTargetTimer = setTimeout(() => {
+    match.el.classList.remove("search-target");
+    if (lastSearchTarget === match.el) lastSearchTarget = null;
+  }, 3500);
+
+  const sectionLabel = ui.searchSections[match.sectionKey] || "";
+  const msg = totalCount === 1 ? ui.searchOneFoundMsg : ui.searchFoundMsg;
+  announce(`${totalCount} ${msg} ${sectionLabel}.`);
+}
+
+function renderSearchResults(query) {
+  if (!searchResultsList || !searchInput) return;
+  const trimmed = query.trim();
+
+  if (searchClearBtn) searchClearBtn.hidden = trimmed.length === 0;
+
+  if (!trimmed) {
+    currentMatches = [];
+    searchResultsList.innerHTML = "";
+    closeSearchResults();
+    return;
+  }
+
+  const ui = getUi();
+  const lowerQuery = trimmed.toLowerCase();
+  currentMatches = getSearchableItems()
+    .filter((item) => item.text.toLowerCase().includes(lowerQuery))
+    .slice(0, 8);
+
+  searchResultsList.innerHTML = "";
+  activeResultIdx = -1;
+
+  if (currentMatches.length === 0) {
+    const emptyLi = document.createElement("li");
+    emptyLi.className = "search-empty";
+    emptyLi.textContent = `${ui.searchNoResults} "${trimmed}".`;
+    searchResultsList.appendChild(emptyLi);
+  } else {
+    currentMatches.forEach((match) => {
+      const li = document.createElement("li");
+      li.setAttribute("role", "none");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "search-result-btn";
+      btn.setAttribute("role", "option");
+      btn.setAttribute("aria-selected", "false");
+
+      const sectionSpan = document.createElement("span");
+      sectionSpan.className = "search-result-section";
+      sectionSpan.textContent = ui.searchSections[match.sectionKey] || "";
+
+      const snippetSpan = document.createElement("span");
+      snippetSpan.className = "search-result-snippet";
+      snippetSpan.innerHTML = buildHighlightedSnippet(match.text, trimmed);
+
+      btn.appendChild(sectionSpan);
+      btn.appendChild(snippetSpan);
+      btn.addEventListener("click", () => jumpToMatch(match, currentMatches.length));
+      li.appendChild(btn);
+      searchResultsList.appendChild(li);
+    });
+  }
+
+  searchResultsList.hidden = false;
+  searchInput.setAttribute("aria-expanded", "true");
+}
+
+function setActiveSearchResult(nextIdx) {
+  if (!searchResultsList) return;
+  const optionButtons = Array.from(searchResultsList.querySelectorAll(".search-result-btn"));
+  if (!optionButtons.length) return;
+  activeResultIdx = (nextIdx + optionButtons.length) % optionButtons.length;
+  optionButtons.forEach((btn, i) => {
+    btn.setAttribute("aria-selected", String(i === activeResultIdx));
+  });
+  optionButtons[activeResultIdx].scrollIntoView({ block: "nearest" });
+}
+
+if (searchForm && searchInput && searchResultsList) {
+  searchInput.addEventListener("input", () => {
+    renderSearchResults(searchInput.value);
+  });
+
+  searchInput.addEventListener("focus", () => {
+    if (searchInput.value.trim()) {
+      renderSearchResults(searchInput.value);
+    }
+  });
+
+  searchInput.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      closeSearchResults();
+      return;
+    }
+    if (searchResultsList.hidden || !currentMatches.length) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setActiveSearchResult(activeResultIdx + 1);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActiveSearchResult(activeResultIdx - 1);
+    }
+  });
+
+  searchForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const q = searchInput.value.trim();
+    if (!q) return;
+    if (!currentMatches.length) {
+      renderSearchResults(q);
+    }
+    if (currentMatches.length > 0) {
+      const pick = activeResultIdx >= 0 ? activeResultIdx : 0;
+      jumpToMatch(currentMatches[pick], currentMatches.length);
+    } else {
+      announce(`${getUi().searchNoResults} "${q}".`);
+    }
+  });
+
+  if (searchClearBtn) {
+    searchClearBtn.addEventListener("click", () => {
+      searchInput.value = "";
+      renderSearchResults("");
+      searchInput.focus();
+    });
+  }
+
+  document.addEventListener("click", (event) => {
+    if (!searchForm.contains(event.target) && !searchResultsList.contains(event.target)) {
+      closeSearchResults();
+    }
+  });
+
+  // Press "/" anywhere outside an input to jump straight to in-page search
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+    const tag = document.activeElement ? document.activeElement.tagName.toLowerCase() : "";
+    if (tag === "input" || tag === "textarea" || tag === "select") return;
+    event.preventDefault();
+    searchInput.focus();
+  });
+}
+
 /* ---------------- Move to Top Button ---------------- */
 function updateBackToTopUI() {
   if (!backToTopBtn) return;
@@ -558,3 +837,4 @@ updateColorblindUI();
 updateTtsUI();
 updateBackToTopUI();
 updateSlideshowUI();
+updateSearchUI();
