@@ -64,6 +64,39 @@
       </div>
     </section>
 
+    <!-- In-page keyword search (searches within this page only) -->
+    <section class="search-strip" aria-label="In-page search">
+      <div class="container">
+        <div class="page-search">
+          <form id="page-search-form" class="search-form" role="search" autocomplete="off">
+            <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/>
+              <path d="m20 20-3.8-3.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+            <input
+              type="search"
+              id="page-search-input"
+              class="search-input"
+              placeholder="Search words or sections on this page…"
+              aria-label="Search within this webpage"
+              aria-controls="search-results"
+              aria-expanded="false"
+            >
+            <button
+              type="button"
+              id="search-clear"
+              class="search-clear"
+              hidden
+              aria-label="Clear search"
+              title="Clear search"
+            >×</button>
+            <button type="submit" id="search-submit" class="search-submit" data-i18n="searchBtn">Search</button>
+          </form>
+          <ul id="search-results" class="search-results" role="listbox" aria-label="In-page search results" hidden></ul>
+        </div>
+      </div>
+    </section>
+
     <section id="about" class="section about" aria-labelledby="about-heading">
       <div class="container narrow">
         <span class="section-kicker" data-i18n="aboutKicker">About</span>
